@@ -42,6 +42,23 @@
   margin-top: 0;
 }
 
+/* --- Brief flash on the category you jumped to --- */
+.category-browser .main .categories.bss-flat section.tab.bss-jumped > .bss-cat-heading {
+  animation: bss-flash 0.8s ease-out;
+  border-radius: 3px;
+}
+
+@keyframes bss-flash {
+  from { background-color: rgba(255, 150, 50, 0.35); }
+  to { background-color: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .category-browser .main .categories.bss-flat section.tab.bss-jumped > .bss-cat-heading {
+    animation: none;
+  }
+}
+
 /* --- Highlighted matches --- */
 .category-browser mark.bss-hit {
   background: rgba(255, 150, 50, 0.3);

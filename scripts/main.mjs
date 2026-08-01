@@ -300,12 +300,40 @@ function setupSearchControls() {
   bar.append(summary, reset);
   (input.closest("search") ?? input).after(bar);
 
+  // In the flat result list every category is already on screen, so switching tabs looks like
+  // nothing happened: scroll to the clicked category instead.
+  root.querySelector("nav.tabs")?.addEventListener("click", event => {
+    const button = event.target.closest("button[data-tab]");
+    if ( button ) scrollToCategory(root, button.dataset.tab);
+  });
+
   // Restore the query this window was last closed with.
   if ( setting("rememberQuery") && !input.value ) {
     const saved = game.settings.get(MODULE_ID, "savedQueries")?.[browserId(this)];
     if ( saved ) this.search(saved);
   }
 }
+
+/**
+ * Bring a category block into view inside the flat result list.
+ * @param {HTMLElement} root  The application element
+ * @param {string} id  The category id
+ */
+function scrollToCategory(root, id) {
+  const container = root.querySelector(".categories.bss-flat");
+  const section = container?.querySelector(`section[data-category="${CSS.escape(id)}"]`);
+  if ( !section || section.hidden ) return;
+  // Measured after the click has been handled, once tab classes are settled.
+  requestAnimationFrame(() => {
+    const delta = section.getBoundingClientRect().top - container.getBoundingClientRect().top;
+    const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    container.scrollTo({top: container.scrollTop + delta, behavior: reduceMotion ? "auto" : "smooth"});
+    section.classList.add("bss-jumped");
+    setTimeout(() => section.classList.remove("bss-jumped"), 800);
+  });
+}
+
+/* -------------------------------------------- */
 
 function updateSearchBar(root, searching, total, categories) {
   const bar = root.querySelector(".bss-search-bar");
