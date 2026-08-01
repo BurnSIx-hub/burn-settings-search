@@ -1,0 +1,63 @@
+/* 🔥 Settings Search — styles are deliberately unlayered so they win over core's @layer rules. */
+
+/* --- Sidebar: categories without matches are removed, not just greyed out --- */
+.category-browser aside nav.tabs > button[hidden] {
+  display: none !important;
+}
+
+/* --- Flat result list: every matching category shown at once in a single scroll --- */
+.category-browser .main .categories.bss-flat {
+  display: block;
+  overflow-y: auto;
+  padding-right: var(--scroll-margin, 0.5rem);
+}
+
+.category-browser .main .categories.bss-flat section.tab[data-tab] {
+  display: block !important;
+  flex: none;
+  height: auto;
+  overflow: visible;
+}
+
+.category-browser .main .categories.bss-flat section.tab[data-tab][hidden] {
+  display: none !important;
+}
+
+/* --- Category headings, only meaningful while results are listed flat --- */
+.bss-cat-heading {
+  display: none;
+}
+
+.category-browser .main .categories.bss-flat .bss-cat-heading {
+  display: block;
+  margin: 0.75rem 0 0.5rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--color-cool-5-25, rgba(255, 255, 255, 0.15));
+  color: var(--color-text-emphatic, inherit);
+  font-size: var(--font-size-15, 0.95rem);
+  font-weight: bold;
+}
+
+.category-browser .main .categories.bss-flat section.tab[data-tab]:first-of-type .bss-cat-heading {
+  margin-top: 0;
+}
+
+/* --- Highlighted matches --- */
+.category-browser mark.bss-hit {
+  background: rgba(255, 150, 50, 0.3);
+  border-radius: 3px;
+  color: inherit;
+  padding: 0 1px;
+}
+
+.category-browser aside nav.tabs mark.bss-hit {
+  background: rgba(255, 150, 50, 0.35);
+}
+
+/* --- Empty state --- */
+.bss-no-results {
+  color: var(--color-text-subtle, #888);
+  font-style: italic;
+  padding: 1.5rem 0.5rem;
+  text-align: center;
+}

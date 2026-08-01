@@ -1,0 +1,11 @@
+{
+  "BSS.Settings.flatResults.name": "Results from all categories at once",
+  "BSS.Settings.flatResults.hint": "While searching, list matching settings from every module together instead of one tab at a time. If disabled, the sidebar is filtered and the window jumps to the first category that has matches.",
+  "BSS.Settings.hideEmptyCategories.name": "Hide categories without matches",
+  "BSS.Settings.hideEmptyCategories.hint": "Remove modules with no matches from the sidebar instead of listing them with a [0] count.",
+  "BSS.Settings.highlight.name": "Highlight matches",
+  "BSS.Settings.highlight.hint": "Mark the matched text in setting names, hints and in the category list.",
+  "BSS.Settings.searchIds.name": "Also search technical names",
+  "BSS.Settings.searchIds.hint": "Include the module id and setting key in the search (e.g. \"dice-so-nice\" or \"core.noCanvas\"), not just the visible text.",
+  "BSS.NoResults": "Nothing found for \"{query}\""
+}
