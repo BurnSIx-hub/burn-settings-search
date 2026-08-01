@@ -2,7 +2,7 @@
   "id": "burn-settings-search",
   "title": "🔥 Settings Search",
   "description": "Makes the search field in Game Settings (and Configure Controls, Default Sheets, Tours) actually filter: matches module titles and IDs, hides empty categories, shows results from every category at once and highlights the matched text.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "compatibility": {
     "minimum": "13",
     "verified": "14"
@@ -14,7 +14,7 @@
   ],
   "url": "https://github.com/BurnSIx-hub/burn-settings-search",
   "manifest": "https://github.com/BurnSIx-hub/burn-settings-search/releases/latest/download/module.json",
-  "download": "https://github.com/BurnSIx-hub/burn-settings-search/releases/download/v0.1.0/module.zip",
+  "download": "https://github.com/BurnSIx-hub/burn-settings-search/releases/download/v0.2.0/module.zip",
   "license": "LICENSE",
   "readme": "https://github.com/BurnSIx-hub/burn-settings-search#readme",
   "esmodules": [

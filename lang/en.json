@@ -7,5 +7,12 @@
   "BSS.Settings.highlight.hint": "Mark the matched text in setting names, hints and in the category list.",
   "BSS.Settings.searchIds.name": "Also search technical names",
   "BSS.Settings.searchIds.hint": "Include the module id and setting key in the search (e.g. \"dice-so-nice\" or \"core.noCanvas\"), not just the visible text.",
-  "BSS.NoResults": "Nothing found for \"{query}\""
+  "BSS.Settings.matchValues.name": "Search field values",
+  "BSS.Settings.matchValues.hint": "Include current field values and dropdown options. A browser cannot highlight text inside a control, so the matched values are listed under the setting instead.",
+  "BSS.Settings.rememberQuery.name": "Remember the last query",
+  "BSS.Settings.rememberQuery.hint": "Restore the query the window was closed with the next time it is opened. Tracked per window.",
+  "BSS.NoResults": "Nothing found for \"{query}\"",
+  "BSS.Summary": "Found: {total} · categories: {categories}",
+  "BSS.Reset": "Reset",
+  "BSS.ValueHint": "Matched values: {values}"
 }

@@ -9,13 +9,18 @@
  *  - categories with zero matches stayed in the sidebar as noise;
  *  - only one category was visible at a time, so you had to click through the list to find
  *    where the matches actually are;
- *  - the query was a single literal substring: "dice color" never matched "Color of the dice".
+ *  - the query was a single literal substring: "dice color" never matched "Color of the dice";
+ *  - the current value of a setting was never searched, and the query was forgotten as soon as
+ *    the window closed.
  */
 
 const MODULE_ID = "burn-settings-search";
 
 /** Original innerHTML of elements we inject <mark> into. @type {WeakMap<HTMLElement, string>} */
 const ORIGINAL_HTML = new WeakMap();
+
+/** How many matched values are listed under a setting. */
+const MAX_LISTED_VALUES = 6;
 
 /* -------------------------------------------- */
 /*  Setup                                       */
@@ -39,54 +44,75 @@ function registerSettings() {
   register("hideEmptyCategories", true);
   register("highlight", true);
   register("searchIds", true);
+  register("matchValues", true);
+  register("rememberQuery", true);
+
+  // The last query used in each browser window, keyed by application id.
+  game.settings.register(MODULE_ID, "savedQueries", {
+    scope: "client",
+    config: false,
+    type: Object,
+    default: {}
+  });
+}
+
+function setting(key, fallback=true) {
+  try { return game.settings.get(MODULE_ID, key); }
+  catch { return fallback; }
 }
 
 function options() {
-  const get = key => {
-    try { return game.settings.get(MODULE_ID, key); }
-    catch { return true; }
-  };
   return {
-    flat: get("flatResults"),
-    hideEmpty: get("hideEmptyCategories"),
-    highlight: get("highlight"),
-    ids: get("searchIds")
+    flat: setting("flatResults"),
+    hideEmpty: setting("hideEmptyCategories"),
+    highlight: setting("highlight"),
+    ids: setting("searchIds"),
+    values: setting("matchValues"),
+    remember: setting("rememberQuery")
   };
 }
 
 /**
- * Install the replacement search handler on the shared base class.
+ * Install our behaviour on the shared base class.
  * SearchFilter binds `this._onSearchFilter` when the Application is constructed, so this must
  * run before any category browser is opened — the init hook is early enough.
  */
 function patchCategoryBrowser() {
-  const path = "foundry.applications.api.CategoryBrowser.prototype._onSearchFilter";
   const cls = foundry.applications?.api?.CategoryBrowser;
   if ( !cls ) {
     console.error(`${MODULE_ID} | CategoryBrowser not found — core search left untouched.`);
     return;
   }
-  const core = cls.prototype._onSearchFilter;
+  const useLibWrapper = game.modules.get("lib-wrapper")?.active;
 
-  // Never let a failure here break the settings window: fall back to the core implementation.
-  const safe = function(fallback, event, query, rgx, html) {
+  /**
+   * Patch one prototype method, keeping the core implementation reachable as the first argument.
+   * @param {string} method  Name of the method on CategoryBrowser.prototype
+   * @param {Function} implementation  (core, ...args) => result
+   */
+  const patch = (method, implementation) => {
+    const core = cls.prototype[method];
+    if ( useLibWrapper ) {
+      libWrapper.register(MODULE_ID, `foundry.applications.api.CategoryBrowser.prototype.${method}`,
+        function(wrapped, ...args) { return implementation.call(this, wrapped, ...args); }, "MIXED");
+    }
+    else cls.prototype[method] = function(...args) { return implementation.call(this, core, ...args); };
+  };
+
+  // Never let a failure here break the settings window: fall back to core behaviour.
+  patch("_onSearchFilter", function(core, event, query, rgx, html) {
     try { return onSearchFilter.call(this, query, html); }
     catch(error) {
       console.error(`${MODULE_ID} | search failed, falling back to core behaviour`, error);
-      return fallback.call(this, event, query, rgx, html);
+      return core.call(this, event, query, rgx, html);
     }
-  };
+  });
 
-  if ( game.modules.get("lib-wrapper")?.active ) {
-    libWrapper.register(MODULE_ID, path, function(wrapped, event, query, rgx, html) {
-      return safe.call(this, wrapped, event, query, rgx, html);
-    }, "MIXED");
-  }
-  else {
-    cls.prototype._onSearchFilter = function(event, query, rgx, html) {
-      return safe.call(this, core, event, query, rgx, html);
-    };
-  }
+  patch("_onRender", async function(core, context, renderOptions) {
+    await core.call(this, context, renderOptions);
+    try { setupSearchControls.call(this); }
+    catch(error) { console.error(`${MODULE_ID} | could not set up search controls`, error); }
+  });
 }
 
 /* -------------------------------------------- */
@@ -102,6 +128,11 @@ const escapeRegExp = RegExp.escape ?? (s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\
 
 function escapeHTML(text) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** Identify a browser window for the purpose of remembering its query. */
+function browserId(app) {
+  return app.options?.id ?? app.constructor.name;
 }
 
 /**
@@ -121,6 +152,7 @@ function onSearchFilter(query, html) {
   const sections = Array.from(html.querySelectorAll("section[data-category]"));
   const counts = {};
   let total = 0;
+  let matchedCategories = 0;
   let firstMatch = null;
 
   for ( const section of sections ) {
@@ -135,9 +167,11 @@ function onSearchFilter(query, html) {
     for ( const entry of section.querySelectorAll(".form-group:not([data-bulk-actions])") ) {
       const entryLabel = entry.querySelector(":scope > label, :scope > span.label");
       const entryHint = entry.querySelector(":scope > .hint");
+      const values = opts.values && searching ? valueTexts(entry) : [];
       const haystack = [
         entryLabel?.textContent,
         entryHint?.textContent,
+        ...values,
         ...Array.from(entry.querySelectorAll("[data-searchable]")).map(e => e.textContent),
         ...Array.from(entry.querySelectorAll("button")).map(e => e.textContent),
         ...(opts.ids ? [
@@ -156,11 +190,17 @@ function onSearchFilter(query, html) {
         highlight(entryLabel, isMatch ? marks : []);
         highlight(entryHint, isMatch ? marks : []);
       }
+      // A dropdown option or a field value cannot hold a <mark>, so name the matched values below
+      // the control instead.
+      renderValueHint(entry, isMatch ? values.filter(v => tokens.some(t => clean(v).includes(t))) : [], marks);
     }
 
     counts[id] = count;
     total += count;
-    if ( count && !firstMatch ) firstMatch = id;
+    if ( count ) {
+      matchedCategories++;
+      firstMatch ??= id;
+    }
 
     // Bulk-action rows follow their category
     for ( const bulk of section.querySelectorAll(".form-group[data-bulk-actions]") ) bulk.hidden = !count;
@@ -193,6 +233,87 @@ function onSearchFilter(query, html) {
   }
 
   renderEmptyState(container, searching && !total ? query : null);
+  updateSearchBar(root, searching, total, matchedCategories);
+  if ( opts.remember ) saveQuery(browserId(this), query);
+}
+
+/** Current values a user would recognize: field contents and dropdown options. */
+function valueTexts(entry) {
+  const texts = new Set();
+  for ( const option of entry.querySelectorAll("option") ) texts.add(option.textContent);
+  const inputs = entry.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea");
+  for ( const input of inputs ) texts.add(input.value);
+  return Array.from(texts).filter(text => text?.trim().length);
+}
+
+/* -------------------------------------------- */
+/*  Search controls                             */
+/* -------------------------------------------- */
+
+/** Persist the query for this window; debounced because it runs on every keystroke. */
+const saveQuery = foundry.utils.debounce((id, query) => {
+  try {
+    const saved = foundry.utils.deepClone(game.settings.get(MODULE_ID, "savedQueries") ?? {});
+    if ( (saved[id] ?? "") === query ) return;
+    if ( query ) saved[id] = query;
+    else delete saved[id];
+    game.settings.set(MODULE_ID, "savedQueries", saved);
+  } catch(error) { console.warn(`${MODULE_ID} | could not store the last query`, error); }
+}, 800);
+
+/**
+ * Add the reset button, the Escape shortcut and restore the previous query.
+ * Runs after every render: the sidebar markup — and with it the search input — is rebuilt each time.
+ * @this {foundry.applications.api.CategoryBrowser}
+ */
+function setupSearchControls() {
+  const root = this.element;
+  const input = root.querySelector("input[type=search]");
+  // A partial re-render may leave the sidebar — and our controls — untouched.
+  if ( !input || input.dataset.bssBound ) return;
+  input.dataset.bssBound = "1";
+  root.querySelector(".bss-search-bar")?.remove();
+
+  // Escape clears the query instead of closing the window — unless there is nothing to clear.
+  input.addEventListener("keydown", event => {
+    if ( (event.key !== "Escape") || !input.value ) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.search("");
+    input.focus();
+  });
+
+  // A result summary with an always-visible reset control, below the search field.
+  const bar = document.createElement("div");
+  bar.className = "bss-search-bar";
+  bar.hidden = true;
+  const summary = document.createElement("span");
+  summary.className = "bss-summary";
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.className = "bss-reset";
+  reset.innerHTML = `<i class="fa-solid fa-xmark" inert></i> <span>${game.i18n.localize("BSS.Reset")}</span>`;
+  reset.addEventListener("click", () => {
+    this.search("");
+    input.focus();
+  });
+  bar.append(summary, reset);
+  (input.closest("search") ?? input).after(bar);
+
+  // Restore the query this window was last closed with.
+  if ( setting("rememberQuery") && !input.value ) {
+    const saved = game.settings.get(MODULE_ID, "savedQueries")?.[browserId(this)];
+    if ( saved ) this.search(saved);
+  }
+}
+
+function updateSearchBar(root, searching, total, categories) {
+  const bar = root.querySelector(".bss-search-bar");
+  if ( !bar ) return;
+  bar.hidden = !searching;
+  if ( !searching ) return;
+  const summary = bar.querySelector(".bss-summary");
+  if ( summary ) summary.textContent = game.i18n.format("BSS.Summary", {total, categories});
 }
 
 /* -------------------------------------------- */
@@ -206,6 +327,29 @@ function ensureHeading(section, label) {
   heading.className = "bss-cat-heading";
   heading.textContent = label;
   section.prepend(heading);
+}
+
+/** List the values of this setting that matched, since <option> and <input> cannot hold a <mark>. */
+function renderValueHint(entry, values, marks) {
+  let element = entry.querySelector(":scope > .bss-value-hint");
+  if ( !values.length ) {
+    element?.remove();
+    return;
+  }
+  if ( !element ) {
+    element = document.createElement("p");
+    element.className = "bss-value-hint";
+    entry.append(element);
+  }
+  const listed = values.slice(0, MAX_LISTED_VALUES);
+  const suffix = values.length > listed.length ? ` +${values.length - listed.length}` : "";
+  const text = game.i18n.format("BSS.ValueHint", {values: listed.join(", ")}) + suffix;
+  if ( element.dataset.bssText !== text ) {
+    element.textContent = text;
+    element.dataset.bssText = text;
+    ORIGINAL_HTML.delete(element);
+  }
+  highlight(element, marks);
 }
 
 /** Wrap every occurrence of the search tokens in <mark>, or restore the untouched markup. */
