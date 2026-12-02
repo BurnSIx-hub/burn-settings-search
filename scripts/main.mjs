@@ -19,6 +19,9 @@ const MODULE_ID = "burn-settings-search";
 /** Original innerHTML of elements we inject <mark> into. @type {WeakMap<HTMLElement, string>} */
 const ORIGINAL_HTML = new WeakMap();
 
+/** The query as typed, per window: core only keeps the copy with diacritics stripped ("й" → "и"). */
+const TYPED_QUERIES = new WeakMap();
+
 /** How many matched values are listed under a setting. */
 const MAX_LISTED_VALUES = 6;
 
@@ -124,12 +127,6 @@ function clean(value) {
   return foundry.applications.ux.SearchFilter.cleanQuery(String(value ?? "")).toLowerCase();
 }
 
-const escapeRegExp = RegExp.escape ?? (s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-
-function escapeHTML(text) {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
 /** Identify a browser window for the purpose of remembering its query. */
 function browserId(app) {
   return app.options?.id ?? app.constructor.name;
@@ -147,6 +144,10 @@ function onSearchFilter(query, html) {
   const tokens = clean(query).split(/\s+/).filter(t => t.length);
   const searching = tokens.length > 0;
   const marks = opts.highlight && searching ? tokens : [];
+
+  const typed = root.querySelector("input[type=search]")?.value.trim() ?? "";
+  const shownQuery = foundry.applications.ux.SearchFilter.cleanQuery(typed) === query ? typed : query;
+  TYPED_QUERIES.set(this, shownQuery);
 
   const container = html.querySelector(".categories") ?? html;
   const sections = Array.from(html.querySelectorAll("section[data-category]"));
@@ -232,16 +233,18 @@ function onSearchFilter(query, html) {
     }
   }
 
-  renderEmptyState(container, searching && !total ? query : null);
+  renderEmptyState(container, searching && !total ? shownQuery : null);
   updateSearchBar(root, searching, total, matchedCategories);
-  if ( opts.remember ) saveQuery(browserId(this), query);
+  if ( opts.remember ) saveQuery(browserId(this), shownQuery);
 }
 
 /** Current values a user would recognize: field contents and dropdown options. */
 function valueTexts(entry) {
   const texts = new Set();
   for ( const option of entry.querySelectorAll("option") ) texts.add(option.textContent);
-  const inputs = entry.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea");
+  // Passwords and hidden fields are never searched: a match would print them in plain text.
+  const skip = ["checkbox", "radio", "range", "password", "hidden"].map(type => `:not([type=${type}])`).join("");
+  const inputs = entry.querySelectorAll(`input${skip}, textarea`);
   for ( const input of inputs ) texts.add(input.value);
   return Array.from(texts).filter(text => text?.trim().length);
 }
@@ -269,6 +272,11 @@ const saveQuery = foundry.utils.debounce((id, query) => {
 function setupSearchControls() {
   const root = this.element;
   const input = root.querySelector("input[type=search]");
+  // Core refills the field with the stripped query on every render: put back what was typed.
+  const typed = TYPED_QUERIES.get(this);
+  if ( input?.value && typed && (foundry.applications.ux.SearchFilter.cleanQuery(typed) === input.value) ) {
+    input.value = typed;
+  }
   // A partial re-render may leave the sidebar — and our controls — untouched.
   if ( !input || input.dataset.bssBound ) return;
   input.dataset.bssBound = "1";
@@ -393,19 +401,57 @@ function highlight(element, tokens) {
     return;
   }
   element.innerHTML = original;
-  const pattern = tokens.slice().sort((a, b) => b.length - a.length).map(escapeRegExp).join("|");
-  const rgx = new RegExp(`(${pattern})`, "gi");
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   const textNodes = [];
   while ( walker.nextNode() ) textNodes.push(walker.currentNode);
-  for ( const node of textNodes ) {
-    rgx.lastIndex = 0;
-    if ( !rgx.test(node.nodeValue) ) continue;
-    rgx.lastIndex = 0;
-    const replacement = document.createElement("span");
-    replacement.innerHTML = escapeHTML(node.nodeValue).replace(rgx, '<mark class="bss-hit">$&</mark>');
-    node.replaceWith(...replacement.childNodes);
+  for ( const node of textNodes ) markTextNode(node, tokens);
+}
+
+/**
+ * Wrap the matches inside one text node. Matching ignores case and diacritics, like the search
+ * itself, while the visible text stays exactly as it was.
+ */
+function markTextNode(node, tokens) {
+  const text = node.nodeValue;
+  // The folded copy of the text, and for each of its characters the span it came from.
+  let folded = "";
+  const starts = [];
+  const ends = [];
+  let offset = 0;
+  for ( const char of text ) {
+    const plain = char.stripDiacritics().toLowerCase();
+    // A lone combining mark folds to nothing: keep it with the character before.
+    if ( !plain && ends.length ) ends[ends.length - 1] = offset + char.length;
+    for ( let i = 0; i < plain.length; i++ ) {
+      starts.push(offset);
+      ends.push(offset + char.length);
+    }
+    folded += plain;
+    offset += char.length;
   }
+
+  const longestFirst = tokens.slice().sort((a, b) => b.length - a.length);
+  const parts = [];
+  let done = 0;
+  for ( let i = 0; i < folded.length; ) {
+    const token = longestFirst.find(t => folded.startsWith(t, i));
+    if ( !token ) {
+      i++;
+      continue;
+    }
+    const start = Math.max(starts[i], done);
+    const end = ends[i + token.length - 1];
+    i += token.length;
+    if ( end <= start ) continue;
+    const mark = document.createElement("mark");
+    mark.className = "bss-hit";
+    mark.textContent = text.slice(start, end);
+    parts.push(text.slice(done, start), mark);
+    done = end;
+  }
+  if ( !parts.length ) return;
+  parts.push(text.slice(done));
+  node.replaceWith(...parts.filter(part => part !== ""));
 }
 
 /** Say so when nothing matched, instead of showing a blank pane. */
