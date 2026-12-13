@@ -1,0 +1,18 @@
+{
+  "BSS.Settings.flatResults.name": "Lista de resultados combinada",
+  "BSS.Settings.flatResults.hint": "Muestra en una sola lista los ajustes de todos los módulos. Si se desactiva, la ventana abre la primera categoría con coincidencias.",
+  "BSS.Settings.hideEmptyCategories.name": "Ocultar categorías sin coincidencias",
+  "BSS.Settings.hideEmptyCategories.hint": "Quita de la lista de categorías los módulos sin coincidencias.",
+  "BSS.Settings.highlight.name": "Resaltar coincidencias",
+  "BSS.Settings.highlight.hint": "Resalta el texto encontrado en los nombres, las pistas y la lista de categorías.",
+  "BSS.Settings.searchIds.name": "Buscar nombres técnicos",
+  "BSS.Settings.searchIds.hint": "Busca también en los ID de módulo y las claves de ajustes (p. ej., dice-so-nice o core.noCanvas).",
+  "BSS.Settings.matchValues.name": "Buscar en valores",
+  "BSS.Settings.matchValues.hint": "Busca en los valores de los campos y en las opciones de los desplegables. Los valores encontrados se muestran bajo el ajuste.",
+  "BSS.Settings.rememberQuery.name": "Recordar la búsqueda",
+  "BSS.Settings.rememberQuery.hint": "Recupera tu última búsqueda la próxima vez que abras la ventana.",
+  "BSS.NoResults": "Sin resultados para «{query}»",
+  "BSS.Summary": "Encontrados: {total} · categorías: {categories}",
+  "BSS.Reset": "Restablecer",
+  "BSS.ValueHint": "Encontrado en valores: {values}"
+}
