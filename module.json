@@ -1,8 +1,8 @@
 {
   "id": "burn-settings-search",
   "title": "🔥 Settings Search",
-  "description": "Makes the search field in Game Settings (and Configure Controls, Default Sheets, Tours) actually filter: matches module titles and IDs, hides empty categories, shows results from every category at once and highlights the matched text.",
-  "version": "0.2.1",
+  "description": "Improves search in Game Settings, Configure Controls, Default Sheets and Tours: finds modules by name, shows all results at once and highlights matches.",
+  "version": "0.2.2",
   "compatibility": {
     "minimum": "13",
     "verified": "14"
@@ -14,7 +14,7 @@
   ],
   "url": "https://github.com/BurnSIx-hub/burn-settings-search",
   "manifest": "https://github.com/BurnSIx-hub/burn-settings-search/releases/latest/download/module.json",
-  "download": "https://github.com/BurnSIx-hub/burn-settings-search/releases/download/v0.2.1/module.zip",
+  "download": "https://github.com/BurnSIx-hub/burn-settings-search/releases/download/v0.2.2/module.zip",
   "license": "LICENSE",
   "readme": "https://github.com/BurnSIx-hub/burn-settings-search#readme",
   "esmodules": [
@@ -40,7 +40,7 @@
       {
         "id": "lib-wrapper",
         "type": "module",
-        "reason": "Compatibility with other modules that patch the same core method."
+        "reason": "Better compatibility with other modules."
       }
     ]
   }
