@@ -16,8 +16,11 @@
 
 const MODULE_ID = "burn-settings-search";
 
-/** Original innerHTML of elements we inject <mark> into. @type {WeakMap<HTMLElement, string>} */
-const ORIGINAL_HTML = new WeakMap();
+/**
+ * Text inside these elements is never highlighted: a <mark> would break the CSS of a <style> or vanish
+ * inside SVG. Hints in Configure Controls and Tours are rendered as raw HTML, so any of these can occur.
+ */
+const NO_HIGHLIGHT_IN = "script, style, template, textarea, noscript, svg, math";
 
 /** The query as typed, per window: core only keeps the copy with diacritics stripped ("й" → "и"). */
 const TYPED_QUERIES = new WeakMap();
@@ -104,9 +107,12 @@ function patchCategoryBrowser() {
 
   // Never let a failure here break the settings window: fall back to core behaviour.
   patch("_onSearchFilter", function(core, event, query, rgx, html) {
+    // The search is debounced: the window may have closed in the meantime.
+    if ( !this.element ) return;
     try { return onSearchFilter.call(this, query, html); }
     catch(error) {
       console.error(`${MODULE_ID} | search failed, falling back to core behaviour`, error);
+      resetSearchState(this.element);
       return core.call(this, event, query, rgx, html);
     }
   });
@@ -187,10 +193,8 @@ function onSearchFilter(query, html) {
       const isMatch = !searching || tokens.every(t => haystack.includes(t) || categoryHay.includes(t));
       entry.hidden = !isMatch;
       if ( isMatch ) count++;
-      if ( opts.highlight || ORIGINAL_HTML.has(entryLabel) ) {
-        highlight(entryLabel, isMatch ? marks : []);
-        highlight(entryHint, isMatch ? marks : []);
-      }
+      highlight(entryLabel, isMatch ? marks : []);
+      highlight(entryHint, isMatch ? marks : []);
       // A dropdown option or a field value cannot hold a <mark>, so name the matched values below
       // the control instead.
       renderValueHint(entry, isMatch ? values.filter(v => tokens.some(t => clean(v).includes(t))) : [], marks);
@@ -238,6 +242,24 @@ function onSearchFilter(query, html) {
   if ( opts.remember ) saveQuery(browserId(this), shownQuery);
 }
 
+/**
+ * Undo what an earlier search pass changed outside the entries, so core's filter starts from a clean
+ * window when ours fails halfway.
+ * @param {HTMLElement} root  The application element
+ */
+function resetSearchState(root) {
+  try {
+    root.classList.remove("bss-searching");
+    root.querySelector(".categories")?.classList.remove("bss-flat");
+    for ( const el of root.querySelectorAll("section[data-category][hidden], nav.tabs button[hidden]") ) {
+      el.hidden = false;
+    }
+    root.querySelector(".bss-no-results")?.remove();
+    const bar = root.querySelector(".bss-search-bar");
+    if ( bar ) bar.hidden = true;
+  } catch(error) { console.warn(`${MODULE_ID} | could not reset the search state`, error); }
+}
+
 /** Current values a user would recognize: field contents and dropdown options. */
 function valueTexts(entry) {
   const texts = new Set();
@@ -253,16 +275,35 @@ function valueTexts(entry) {
 /*  Search controls                             */
 /* -------------------------------------------- */
 
+/** Queries waiting to be stored, per window: one window's save must not cancel another's. */
+const PENDING_QUERIES = {};
+
 /** Persist the query for this window; debounced because it runs on every keystroke. */
-const saveQuery = foundry.utils.debounce((id, query) => {
+function saveQuery(id, query) {
+  PENDING_QUERIES[id] = query;
+  flushQueries();
+}
+
+const flushQueries = foundry.utils.debounce(() => {
   try {
     const saved = foundry.utils.deepClone(game.settings.get(MODULE_ID, "savedQueries") ?? {});
-    if ( (saved[id] ?? "") === query ) return;
-    if ( query ) saved[id] = query;
-    else delete saved[id];
-    game.settings.set(MODULE_ID, "savedQueries", saved);
+    let changed = false;
+    for ( const [id, query] of Object.entries(PENDING_QUERIES) ) {
+      delete PENDING_QUERIES[id];
+      if ( (saved[id] ?? "") === query ) continue;
+      if ( query ) saved[id] = query;
+      else delete saved[id];
+      changed = true;
+    }
+    if ( changed ) game.settings.set(MODULE_ID, "savedQueries", saved);
   } catch(error) { console.warn(`${MODULE_ID} | could not store the last query`, error); }
 }, 800);
+
+/** The query a window was last left with, including one not stored yet. */
+function lastQuery(id) {
+  if ( id in PENDING_QUERIES ) return PENDING_QUERIES[id];
+  return game.settings.get(MODULE_ID, "savedQueries")?.[id];
+}
 
 /**
  * Add the reset button, the Escape shortcut and restore the previous query.
@@ -317,7 +358,7 @@ function setupSearchControls() {
 
   // Restore the query this window was last closed with.
   if ( setting("rememberQuery") && !input.value ) {
-    const saved = game.settings.get(MODULE_ID, "savedQueries")?.[browserId(this)];
+    const saved = lastQuery(browserId(this));
     if ( saved ) this.search(saved);
   }
 }
@@ -383,25 +424,27 @@ function renderValueHint(entry, values, marks) {
   if ( element.dataset.bssText !== text ) {
     element.textContent = text;
     element.dataset.bssText = text;
-    ORIGINAL_HTML.delete(element);
   }
   highlight(element, marks);
 }
 
-/** Wrap every occurrence of the search tokens in <mark>, or restore the untouched markup. */
+/**
+ * Wrap every occurrence of the search tokens in <mark>, or remove the marks again.
+ * Marks are unwrapped in place rather than by re-assigning innerHTML: re-parsing raw-HTML hints would
+ * re-run their inline handlers, reload their images and drop listeners on every keystroke.
+ */
 function highlight(element, tokens) {
   if ( !element ) return;
-  if ( !ORIGINAL_HTML.has(element) ) {
-    if ( !tokens.length ) return;
-    ORIGINAL_HTML.set(element, element.innerHTML);
+  const existing = element.querySelectorAll("mark.bss-hit");
+  if ( existing.length ) {
+    for ( const mark of existing ) mark.replaceWith(...mark.childNodes);
+    element.normalize();
   }
-  const original = ORIGINAL_HTML.get(element);
-  if ( !tokens.length ) {
-    if ( element.innerHTML !== original ) element.innerHTML = original;
-    return;
-  }
-  element.innerHTML = original;
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  if ( !tokens.length ) return;
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
+    acceptNode: node => node.parentElement?.closest(NO_HIGHLIGHT_IN)
+      ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+  });
   const textNodes = [];
   while ( walker.nextNode() ) textNodes.push(walker.currentNode);
   for ( const node of textNodes ) markTextNode(node, tokens);
